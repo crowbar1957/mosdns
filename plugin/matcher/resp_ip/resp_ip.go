@@ -46,19 +46,43 @@ func matchRespAddr(qCtx *query_context.Context, m netlist.Matcher) (bool, error)
 	if r == nil {
 		return false, nil
 	}
-	for _, rr := range r.Answer {
-		var ip net.IP
-		switch rr := rr.(type) {
-		case *dns.A:
-			ip = rr.A
-		case *dns.AAAA:
-			ip = rr.AAAA
-		default:
-			continue
+	matchIP := func(ip net.IP) bool {
+		if ip == nil {
+			return false
 		}
 		addr, ok := netip.AddrFromSlice(ip)
-		if ok && m.Match(addr) {
-			return true, nil
+		if !ok {
+			return false
+		}
+		return m.Match(addr)
+	}
+	for _, rr := range r.Answer {
+		switch rr := rr.(type) {
+		case *dns.A:
+			if matchIP(rr.A) {
+				return true, nil
+			}
+		case *dns.AAAA:
+			if matchIP(rr.AAAA) {
+				return true, nil
+			}
+		case *dns.HTTPS:
+			for _, kv := range rr.Value {
+				switch h := kv.(type) {
+				case *dns.SVCBIPv4Hint:
+					for _, ip := range h.Hint {
+						if matchIP(ip) {
+							return true, nil
+						}
+					}
+				case *dns.SVCBIPv6Hint:
+					for _, ip := range h.Hint {
+						if matchIP(ip) {
+							return true, nil
+						}
+					}
+				}
+			}
 		}
 	}
 	return false, nil
